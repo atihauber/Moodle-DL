@@ -6,6 +6,7 @@ from typing import List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.link_rewriter import rewrite_page_links
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
@@ -90,6 +91,17 @@ class DownloadService:
         # Wait for the remaining downloads to finish
         await asyncio.wait(dl_tasks)
         status_logger_task.cancel()
+
+        self.rewrite_page_links()
+
+    def rewrite_page_links(self):
+        "Point embedded-file links in the saved Page HTML files at the downloaded copies"
+        written = [(t.course.id, t.file) for t in self.all_tasks if t.status.state == TaskState.FINISHED]
+        known = [(c.id, f) for c in self.database.get_stored_files() for f in c.files]
+        try:
+            rewrite_page_links(written, known)
+        except Exception as err:  # never fail a finished sync over link cosmetics
+            logging.warning('Rewriting page links failed: %s', err)
 
     async def log_download_status(self):
         last_bytes_downloaded = 0
